@@ -8,6 +8,12 @@
 - **Automation ID**: Every automation must include a unique `id` key consisting of a random 8-character alphanumeric string (letters and digits, e.g., `id: "a7k9b2x4"`). Enclose the ID in quotes to ensure YAML parses it as a string.
 - **Modular Files**: Try to keep related automations in the same file, but do not append completely unrelated automations to existing files. For each new, distinct feature or automation requested, where there is no file where it fits, create a new, descriptively named file inside the `automations/` directory.
 - **Naming Conventions**: Use `snake_case` for filenames.
+- **Keep Automations Concise & Readable**:
+  - Do not include a `description` key on automations.
+  - Keep `alias` short and descriptive (not a full description).
+  - Omit `mode: single` since it is the default in Home Assistant.
+  - Use shorthand notation for template conditions (e.g., `- "{{ ... }}"` instead of `condition: template` / `value_template`).
+  - Prefer built-in `state` / `numeric_state` conditions over template conditions when possible.
 - **Root Configuration**: Only touch `configuration.yaml` if an official Core integration, template helper, or root include directive strictly requires it.
 
 ## Dependency Notification Protocol
