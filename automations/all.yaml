@@ -372,9 +372,23 @@
       event_data:
         name: "office_duo"
   actions:
-    - action: >
-        {% if trigger.event.data.action == 'BIG_BUTTON_PUSH' %}
-          esphome.e_paper_next_page
-        {% elif trigger.event.data.action == 'SMALL_BUTTON_PUSH' %}
-          esphome.e_paper_previous_page
-        {% endif %}
+    - choose:
+        - conditions: "{{ trigger.event.data.action == 'BIG_BUTTON_PUSH' }}"
+          sequence:
+            - action: esphome.e_paper_next_page
+
+        - conditions: "{{ trigger.event.data.action == 'SMALL_BUTTON_PUSH' }}"
+          sequence:
+            - action: esphome.e_paper_previous_page
+
+        - conditions: "{{ trigger.event.data.action == 'BIG_BUTTON_PUSH_ON_WALL' }}"
+          sequence:
+            - action: light.toggle
+              target:
+                entity_id: light.office_room
+
+        - conditions: "{{ trigger.event.data.action == 'SMALL_BUTTON_PUSH_ON_WALL' }}"
+          sequence:
+            - action: switch.toggle
+              target:
+                entity_id: switch.speakers
