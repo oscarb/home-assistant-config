@@ -33,3 +33,4 @@ service_account.json
 .ha_run.lock
 .HA_RESTORE
 .aider*
+google_assistant/entity_config/christmas.yaml

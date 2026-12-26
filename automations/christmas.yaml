@@ -58,3 +58,26 @@
     - action: homeassistant.turn_off
       target:
         entity_id: switch.bedroom_advent_candlestick
+
+- id: "g4x9k2m7"
+  alias: Toggle Christmas entities in Google Assistant
+  triggers:
+    - trigger: state
+      entity_id: input_boolean.is_christmas_time
+      from: "off"
+      to: "on"
+      id: "enable"
+    - trigger: state
+      entity_id: input_boolean.is_christmas_time
+      from: "on"
+      to: "off"
+      id: "disable"
+  actions:
+    - if:
+        - condition: trigger
+          id: "enable"
+      then:
+        - action: shell_command.google_assistant_enable_christmas
+      else:
+        - action: shell_command.google_assistant_disable_christmas
+    - action: google_assistant.reload
