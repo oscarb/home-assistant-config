@@ -1,0 +1,20 @@
+- id: "m4x9k2p7"
+  alias: Bedroom lights off on dial turn
+  triggers:
+    - trigger: state
+      entity_id: event.bedroom_tap_dial_rotary
+  conditions:
+    - "{{ trigger.to_state is not none and trigger.to_state.attributes.event_type == 'counter_clock_wise' }}"
+    - condition: state
+      entity_id: light.bedroom
+      state: "on"
+    - condition: numeric_state
+      entity_id: light.bedroom
+      attribute: brightness
+      below: 1
+  actions:
+    - action: light.turn_off
+      target:
+        entity_id: light.bedroom_hue_group
+      data:
+        transition: 0
