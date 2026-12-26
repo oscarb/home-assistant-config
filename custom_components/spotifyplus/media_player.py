@@ -116,7 +116,7 @@ from .const import (
     ATTR_SPOTIFYPLUS_USER_COUNTRY,
     ATTR_SPOTIFYPLUS_USER_DISPLAY_NAME,
     ATTR_SPOTIFYPLUS_USER_EMAIL,
-    ATTR_SPOTIFYPLUS_USER_HAS_WEB_PLAYER_CREDENTIALS,
+    ATTR_SPOTIFYPLUS_USER_HAS_DESKTOP_PLAYER_AUTH_TOKEN,
     ATTR_SPOTIFYPLUS_USER_ID,
     ATTR_SPOTIFYPLUS_USER_PRODUCT,
     ATTR_SPOTIFYPLUS_USER_URI,
@@ -395,26 +395,6 @@ class SpotifyMediaPlayer(MediaPlayerEntity):
                                               | MediaPlayerEntityFeature.VOLUME_MUTE \
                                               | MediaPlayerEntityFeature.VOLUME_SET \
                                               | MediaPlayerEntityFeature.VOLUME_STEP
-            elif (self.data.spotifyClient.HasSpotifyWebPlayerCredentials):
-                _logsi.LogVerbose("'%s': MediaPlayer is setting supported features for Spotify Non-Premium user (SpotifyWebPlayerCredentials configured)" % self.name)
-                # certain features are disabled for non-premium accounts when using SpotifyWebPlayerCredentials.
-                                              # | MediaPlayerEntityFeature.PREVIOUS_TRACK \
-                                              # | MediaPlayerEntityFeature.SEEK \
-                                              # | MediaPlayerEntityFeature.SHUFFLE_SET \
-                self._attr_supported_features = MediaPlayerEntityFeature.BROWSE_MEDIA \
-                                              | MediaPlayerEntityFeature.MEDIA_ENQUEUE \
-                                              | MediaPlayerEntityFeature.NEXT_TRACK \
-                                              | MediaPlayerEntityFeature.PAUSE \
-                                              | MediaPlayerEntityFeature.PLAY \
-                                              | MediaPlayerEntityFeature.PLAY_MEDIA \
-                                              | MediaPlayerEntityFeature.REPEAT_SET \
-                                              | MediaPlayerEntityFeature.SEARCH_MEDIA \
-                                              | MediaPlayerEntityFeature.SELECT_SOURCE \
-                                              | MediaPlayerEntityFeature.TURN_OFF \
-                                              | MediaPlayerEntityFeature.TURN_ON \
-                                              | MediaPlayerEntityFeature.VOLUME_MUTE \
-                                              | MediaPlayerEntityFeature.VOLUME_SET \
-                                              | MediaPlayerEntityFeature.VOLUME_STEP
             else:
                 _logsi.LogVerbose("'%s': MediaPlayer is setting supported features for Spotify Non-Premium user" % self.name)
                 self._attr_supported_features = MediaPlayerEntityFeature.BROWSE_MEDIA \
@@ -442,6 +422,9 @@ class SpotifyMediaPlayer(MediaPlayerEntity):
             value:str = PlayerDevice.GetIdFromSelectItem(self.data.OptionDeviceDefault)
             if (value is None):
                 value = PlayerDevice.GetNameFromSelectItem(self.data.OptionDeviceDefault)
+                if (value is None):
+                    if (self.data.OptionDeviceDefault is not None):
+                        value = self.data.OptionDeviceDefault  # just use the value as-is if not resolved.
             self.data.spotifyClient.DefaultDeviceId = value
             
             # trace.
@@ -480,7 +463,7 @@ class SpotifyMediaPlayer(MediaPlayerEntity):
         attributes[ATTR_SPOTIFYPLUS_USER_COUNTRY] = ATTRVALUE_UNKNOWN
         attributes[ATTR_SPOTIFYPLUS_USER_DISPLAY_NAME] = ATTRVALUE_UNKNOWN
         attributes[ATTR_SPOTIFYPLUS_USER_EMAIL] = ATTRVALUE_UNKNOWN
-        attributes[ATTR_SPOTIFYPLUS_USER_HAS_WEB_PLAYER_CREDENTIALS] = False
+        attributes[ATTR_SPOTIFYPLUS_USER_HAS_DESKTOP_PLAYER_AUTH_TOKEN] = False
         attributes[ATTR_SPOTIFYPLUS_USER_ID] = ATTRVALUE_UNKNOWN
         attributes[ATTR_SPOTIFYPLUS_USER_PRODUCT] = ATTRVALUE_UNKNOWN
         attributes[ATTR_SPOTIFYPLUS_USER_URI] = ATTRVALUE_UNKNOWN
@@ -561,7 +544,7 @@ class SpotifyMediaPlayer(MediaPlayerEntity):
                 attributes[ATTR_SPOTIFYPLUS_USER_ID] = profile.Id
                 attributes[ATTR_SPOTIFYPLUS_USER_PRODUCT] = profile.Product
                 attributes[ATTR_SPOTIFYPLUS_USER_URI] = profile.Uri
-                attributes[ATTR_SPOTIFYPLUS_USER_HAS_WEB_PLAYER_CREDENTIALS] = self.data.spotifyClient.HasSpotifyWebPlayerCredentials
+                attributes[ATTR_SPOTIFYPLUS_USER_HAS_DESKTOP_PLAYER_AUTH_TOKEN] = self.data.spotifyClient.HasSpotifyDesktopPlayerAuthToken
 
         # return to caller.
         return attributes
@@ -1022,7 +1005,7 @@ class SpotifyMediaPlayer(MediaPlayerEntity):
             self.schedule_update_ha_state(force_refresh=False)
 
             # pause playback.
-            if (self.data.spotifyClient.UserProfile.IsProductPremium) or (self.data.spotifyClient.HasSpotifyWebPlayerCredentials):
+            if (self.data.spotifyClient.UserProfile.IsProductPremium):
                 if self._playerState.IsPlaying:
                     if (self.data.OptionTurnOffAutoPause):
                         self.data.spotifyClient.PlayerMediaPause(deviceId=self._attr_source)
@@ -1080,7 +1063,7 @@ class SpotifyMediaPlayer(MediaPlayerEntity):
             if (self.data.OptionTurnOnAutoSelectSource):
 
                 # is this a spotify premium account?
-                if (self.data.spotifyClient.UserProfile.IsProductPremium) or (self.data.spotifyClient.HasSpotifyWebPlayerCredentials):
+                if (self.data.spotifyClient.UserProfile.IsProductPremium):
     
                     # try to automatically select a source for play, in this order:
                     # 1) Source at power on, if there is one (set in source_select if powered off).
@@ -1245,7 +1228,7 @@ class SpotifyMediaPlayer(MediaPlayerEntity):
                             dtUtc:datetime = utcnow().replace(microsecond=0)
                             timeDifference:timedelta = (dtUtc - self._attr_media_position_updated_at)
                             self._playTimeRemainingEst = int(self._attr_media_duration - self._attr_media_position - int(timeDifference.total_seconds()))
-                            #_logsi.LogVerbose("'%s': Estimated time remaining (timeDifference) - media Duration=%d, Position=%s, Remaining=%d, TimeDiffSecs=%d, state=%s" % (self.name, int(self._attr_media_duration), int(self._attr_media_position), self._playTimeRemainingEst, timeDifference.total_seconds(), str(self._attr_state)))
+                            #_logsi.LogWarning("TODO COMMENTME - Estimated time remaining (timeDifference) - media Duration=%d, Position=%s, Remaining=%d, TimeDiffSecs=%d, state=%s" % (int(self._attr_media_duration), int(self._attr_media_position), self._playTimeRemainingEst, timeDifference.total_seconds(), str(self._attr_state)))
 
                     # bypass HA state update.
                     return
@@ -1269,14 +1252,24 @@ class SpotifyMediaPlayer(MediaPlayerEntity):
             if self._commandScanInterval > 0:
                 self._commandScanInterval = self._commandScanInterval - 1
 
+            # reset the scan interval for next time.
+            # this needs to happen BEFORE we make any calls to the Spotify Web API, as it could return an
+            # error and cause the `update` method to re-query Spotify for status every second (not good).
+            # by resetting the scan interval here, we force the next re-query of Spotify for status to
+            # be at the polling interval (default 30 seconds).
+            self._currentScanInterval = self._spotifyScanInterval
+
             # get now playing status.
             _logsi.LogVerbose("'%s': update method - getting Spotify Connect device player state" % self.name)
             self._playerState = self.data.spotifyClient.GetDevicePlaybackState(deviceId=self._attr_source)
             self._UpdateHAFromPlayerPlayState(self._playerState)
             _logsi.WatchDateTime(SILevel.Debug, "HASpotifyPlaystateLastUpdate", datetime.now())
             
-            # update the scan interval for next time.
-            self._currentScanInterval = self._spotifyScanInterval
+            # # TEST TODO - simulate Spotify Web API rate limit error.
+            # if self.media_content_id == "spotify:track:6zd8T1PBe9JFHmuVnurdRp": # Seventh Day Slumber, I Need You
+            #     ex = SpotifyWebApiError(429, "TODO COMMENTME - simulate Spotify Web API rate limit error in update method; API rate limit exceeded", "media_player.update", "Too Many Requests (TEST)", None)
+            #     ex.RetryAfter = 21
+            #     raise ex
 
             # did the now playing context change?
             context:Context = self._playerState.Context
@@ -1316,9 +1309,21 @@ class SpotifyMediaPlayer(MediaPlayerEntity):
             elif (context is None):
                 
                 self._playlist = None
-                    
+                  
         except SpotifyWebApiError as ex:
-            
+
+            # is this a Spotify web api rate-limit error?
+            if ex.Status == 429:
+
+                # trace.
+                _logsi.LogVerbose("'%s': Spotify rate-limit error detected; resetting scan interval variables so we don't call Spotify Web API every second" % (self.name))
+
+                # reset various scan interval variables so we don't call Spotify Web API every second!
+                self._currentScanInterval = self._spotifyScanInterval
+                self._lastKnownTimeRemainingSeconds = self._currentScanInterval
+                self._commandScanInterval = 0
+
+            # trace.
             _logsi.LogException(None, ex)
             raise ServiceValidationError(ex.Message) from ex
         
@@ -1387,9 +1392,6 @@ class SpotifyMediaPlayer(MediaPlayerEntity):
                 self._attr_supported_features = self._attr_supported_features | MediaPlayerEntityFeature.REPEAT_SET
                 self._attr_supported_features = self._attr_supported_features | MediaPlayerEntityFeature.SEEK
                 self._attr_supported_features = self._attr_supported_features | MediaPlayerEntityFeature.SHUFFLE_SET
-            elif (self.data.spotifyClient.HasSpotifyWebPlayerCredentials):
-                self._attr_supported_features = self._attr_supported_features | MediaPlayerEntityFeature.NEXT_TRACK
-                self._attr_supported_features = self._attr_supported_features | MediaPlayerEntityFeature.REPEAT_SET
 
             # does player state exist?  if not, then we are done.
             if playerPlayState is None:

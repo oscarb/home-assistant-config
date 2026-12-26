@@ -23,10 +23,19 @@ from homeassistant.components.media_player import MediaPlayerEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform, CONF_ID, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError, IntegrationError, ServiceValidationError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed, 
+    ConfigEntryNotReady, 
+    HomeAssistantError, 
+    IntegrationError, 
+    ServiceValidationError,
+    OAuth2TokenRequestBaseError,
+    OAuth2TokenRequestReauthError,
+)
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.config_entry_oauth2_flow import (OAuth2Session, async_get_config_entry_implementation)
 from homeassistant.helpers.issue_registry import IssueSeverity, async_create_issue
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 
 from .appmessages import STAppMessages
@@ -1308,6 +1317,33 @@ def _trace_LogTextFile(filePath: str, title: str) -> None:
     _logsi.LogTextFile(SILevel.Verbose, title, filePath)
 
 
+def _validate_path_access(hass: HomeAssistant, filePath: str) -> None:
+    """
+    Verifies that the specified file path is allowed to be accessed via a call to 
+    the `hass.config.is_allowed_path` method.  
+    
+    This will ensure that the specified path is listed in the `allowlist_external_dirs`
+    in the HA `configuration.yaml`.
+    
+    Args:
+        hass (HomeAssistant):
+            HA object.
+        filePath (str):
+            Fully-qualified file path to access.
+    """
+    # validations.
+    if ((filePath is None) or (filePath == "")):
+        return 
+
+    # ensure path is allowed; if not, then it's an exception.
+    if not hass.config.is_allowed_path(filePath):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="no_access_to_path",
+            translation_placeholders={"filename": filePath},
+        )
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """
     Set up the component.
@@ -1428,6 +1464,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     image_url = service.data.get("image_url")
                     output_path = service.data.get("output_path")
                     _logsi.LogVerbose(STAppMessages.MSG_SERVICE_EXECUTE % (service.service, entity.name))
+
+                    # validations.
+                    await hass.async_add_executor_job(
+                        _validate_path_access, hass, output_path
+                    )
+
                     await hass.async_add_executor_job(entity.service_spotify_get_cover_image_file, image_url, output_path)
 
                 elif service.service == SERVICE_SPOTIFY_PLAYER_MEDIA_PAUSE:
@@ -1559,6 +1601,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     collaborative = service.data.get("collaborative")
                     image_path = service.data.get("image_path")
                     _logsi.LogVerbose(STAppMessages.MSG_SERVICE_EXECUTE % (service.service, entity.name))
+
+                    # validations.
+                    await hass.async_add_executor_job(
+                        _validate_path_access, hass, image_path
+                    )
+
                     await hass.async_add_executor_job(entity.service_spotify_playlist_change, playlist_id, name, description, public, collaborative, image_path)
                     
                 elif service.service == SERVICE_SPOTIFY_PLAYLIST_COVER_IMAGE_ADD:
@@ -1567,6 +1615,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     playlist_id = service.data.get("playlist_id")
                     image_path = service.data.get("image_path")
                     _logsi.LogVerbose(STAppMessages.MSG_SERVICE_EXECUTE % (service.service, entity.name))
+
+                    # validations.
+                    await hass.async_add_executor_job(
+                        _validate_path_access, hass, image_path
+                    )
+
                     await hass.async_add_executor_job(entity.service_spotify_playlist_cover_image_add, playlist_id, image_path)
 
                 elif service.service == SERVICE_SPOTIFY_REMOVE_ALBUM_FAVORITES:
@@ -2020,6 +2074,18 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     brightness_filter_high = service.data.get("brightness_filter_high")
                     hue_distance_filter = service.data.get("hue_distance_filter")
                     _logsi.LogVerbose(STAppMessages.MSG_SERVICE_EXECUTE % (service.service, entity.name))
+
+                    # validations.
+                    if isinstance(image_source,str):
+                        # only validate local file system image sources (ignore urls).
+                        image_source_compare:str = image_source.lower()
+                        if (image_source_compare.startswith("http:")) or (image_source_compare.startswith("https:")):
+                            pass
+                        else:
+                            await hass.async_add_executor_job(
+                                _validate_path_access, hass, image_source
+                            )
+
                     response = await hass.async_add_executor_job(entity.service_spotify_get_image_palette_colors, image_source, color_count, color_quality, brightness_filter_low, brightness_filter_high, hue_distance_filter)
 
                 elif service.service == SERVICE_SPOTIFY_GET_IMAGE_VIBRANT_COLORS:
@@ -2029,6 +2095,18 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     color_count = service.data.get("color_count")
                     color_quality = service.data.get("color_quality")
                     _logsi.LogVerbose(STAppMessages.MSG_SERVICE_EXECUTE % (service.service, entity.name))
+
+                    # validations.
+                    if isinstance(image_source,str):
+                        # only validate local file system image sources (ignore urls).
+                        image_source_compare:str = image_source.lower()
+                        if (image_source_compare.startswith("http:")) or (image_source_compare.startswith("https:")):
+                            pass
+                        else:
+                            await hass.async_add_executor_job(
+                                _validate_path_access, hass, image_source
+                            )
+
                     response = await hass.async_add_executor_job(entity.service_spotify_get_image_vibrant_colors, image_source, color_count, color_quality)
 
                 elif service.service == SERVICE_SPOTIFY_GET_PLAYER_DEVICES:
@@ -2342,6 +2420,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     collaborative = service.data.get("collaborative")
                     image_path = service.data.get("image_path")
                     _logsi.LogVerbose(STAppMessages.MSG_SERVICE_EXECUTE % (service.service, entity.name))
+
+                    # validations.
+                    await hass.async_add_executor_job(
+                        _validate_path_access, hass, image_path
+                    )
+
                     response = await hass.async_add_executor_job(entity.service_spotify_playlist_create, user_id, name, description, public, collaborative, image_path)
                     
                 elif service.service == SERVICE_SPOTIFY_PLAYLIST_ITEMS_REMOVE:
@@ -2572,7 +2656,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     config_entries = await hass.async_add_executor_job(_get_file_contents_json, os.path.join(storage_dir, "core.config_entries"), "Core Config Entries")
                     entity_registry = await hass.async_add_executor_job(_get_file_contents_json, os.path.join(storage_dir, "core.entity_registry"), "Core Entity Registry")
 
-                except Exception as e:
+                except Exception as ex:
 
                     # log exception, but not to system logger as HA will take care of it.
                     _logsi.LogException("AppCred Mapper - Error reading storage files: %s" % (str(ex)), ex, logToSystemLogger=False)
@@ -3774,8 +3858,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             supports_response=SupportsResponse.NONE,
         )
 
-        _logsi.LogObject(SILevel.Verbose, STAppMessages.MSG_SERVICE_REQUEST_REGISTER % SERVICE_LIST_APPLICATION_CREDENTIAL_MAPPPINGS, SERVICE_LIST_APPLICATION_CREDENTIAL_MAPPPINGS_SCHEMA)
-        hass.services.async_register(
+        _logsi.LogObject(SILevel.Verbose, STAppMessages.MSG_SERVICE_REQUEST_REGISTER_ADMIN % SERVICE_LIST_APPLICATION_CREDENTIAL_MAPPPINGS, SERVICE_LIST_APPLICATION_CREDENTIAL_MAPPPINGS_SCHEMA)
+        async_register_admin_service(
+            hass,
             DOMAIN,
             SERVICE_LIST_APPLICATION_CREDENTIAL_MAPPPINGS,
             service_list_application_credential_mappings,
@@ -3962,9 +4047,22 @@ async def async_setup_entry(hass:HomeAssistant, entry:ConfigEntry) -> bool:
 
                 except Exception as ex:
 
+                    # specific checks for invalid grant, as we want to avoid any `HomeAssistantError`
+                    # errors that can be raised when a token `invalid_grant` is detected. the `str(ex)` call
+                    # raises a `HomeAssistantError: async_get_hass called from the wrong thread` error.
+                    if isinstance(ex, OAuth2TokenRequestReauthError):
+                        is_invalid_grant = True
+                    elif isinstance(ex, OAuth2TokenRequestBaseError):
+                        is_invalid_grant = False        # connection / transient / other token errors
+                    else:
+                        try:
+                            is_invalid_grant = "invalid_grant" in str(ex).lower()
+                        except Exception:
+                            is_invalid_grant = False
+
                     # check for invalid grant error, as Spotify will deactivate refresh tokens
                     # after a 6 month period (starting 2026/07/20).
-                    if "invalid_grant" in str(ex).lower():
+                    if is_invalid_grant:
 
                         # trace.
                         _logsi.LogWarning("The SpotifyPlus authorization refresh token for user name \"%s\" (OAuth client id \"%s\") has expired due to Spotify regulations. Please re-authenticate to Spotify for this account via the \"Settings \\ Devices & Services\" UI, using the discovered \"SpotifyPlus Reconfigure\" option" % (reauth_account_name, reauth_client_id), colorValue=SIColors.Gold)
@@ -4022,7 +4120,7 @@ async def async_setup_entry(hass:HomeAssistant, entry:ConfigEntry) -> bool:
                         return session.config_entry.data['token']
 
                     # trace.
-                    _logsi.LogException("'%s': Component OAuth2 session token refresh exception: %s" % (entry.title, str(ex)), ex, colorValue=SIColors.Gold)
+                    _logsi.LogException("'%s': Component OAuth2 session token refresh exception" % (entry.title), ex, colorValue=SIColors.Gold)
                     raise
 
                 finally:
